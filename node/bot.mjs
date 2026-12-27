@@ -147,7 +147,16 @@ async function fetchJson(url, init = {}) {
 }
 
 async function hourlyCloses(krakenPair) {
-  const doc = await fetchJson(`https://api.kraken.com/0/public/OHLC?pair=${krakenPair}&interval=60`);
+  let doc;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      doc = await fetchJson(`https://api.kraken.com/0/public/OHLC?pair=${krakenPair}&interval=60`);
+      break;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
   if (doc.error?.length) throw new Error(`Kraken ${krakenPair}: ${doc.error.join(', ')}`);
   const key = Object.keys(doc.result).find((k) => k !== 'last');
   return doc.result[key].map((c) => Number(c[4])).filter((n) => Number.isFinite(n) && n > 0);
