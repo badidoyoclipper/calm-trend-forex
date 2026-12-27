@@ -176,11 +176,19 @@ async function placeOrder(cfg, state, symbol, side, fields, why) {
   };
   console.log(`[${new Date().toISOString()}] ${cfg.dryRun ? 'DRY ' : ''}${side} ${symbol} ${JSON.stringify(fields)} id=${clientOrderId} (${why})`);
   if (cfg.dryRun) return { order: { status: 'dry', filled_qty: '1' } };
-  const accepted = await fetchJson(`${cfg.baseUrl}/v1/orders`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify(body),
-  });
+  let accepted;
+  try {
+    accepted = await fetchJson(`${cfg.baseUrl}/v1/orders`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    // Refused: the session is closed, say, or the pair left the list. The
+    // other pairs still get their turn and the next cycle retries.
+    console.error(`  -> refused: ${err.message}`);
+    return { order: { status: 'refused', filled_qty: '0' } };
+  }
   const filled = Number(accepted.order?.filled_qty ?? 0);
   if (filled > 0) state.fills = (state.fills ?? 0) + 1;
   console.log(`  -> status=${accepted.order?.status ?? 'accepted'} filled_qty=${accepted.order?.filled_qty ?? '?'} fills=${state.fills}`);
@@ -264,11 +272,13 @@ async function cycle(cfg, state) {
     const accepted = await placeOrder(cfg, state, best.symbol, side,
       { notional: notional.toFixed(2) }, `activity trade, fills ${state.fills ?? 0} behind pace ${fillsWanted(Date.now())}`);
     const filledQty = Number(accepted.order?.filled_qty ?? 0);
-    state.activity = {
-      symbol: best.symbol, at: Date.now(),
-      qty: best.dir * (filledQty > 0 ? filledQty : notional / unitValueUsd(best.symbol, best.price)),
-    };
-    state.lastTradeAt[best.symbol] = Date.now();
+    if (accepted.order?.status !== 'refused') {
+      state.activity = {
+        symbol: best.symbol, at: Date.now(),
+        qty: best.dir * (filledQty > 0 ? filledQty : notional / unitValueUsd(best.symbol, best.price)),
+      };
+      state.lastTradeAt[best.symbol] = Date.now();
+    }
   }
 
   for (const { symbol } of PAIRS) {
@@ -310,10 +320,12 @@ async function cycle(cfg, state) {
       ? { qty: roundQty(notional / unitValueUsd(symbol, price), lotStep.get(symbol)) }
       : { notional: notional.toFixed(2) };
     if (reducing && !(Number(fields.qty) > 0)) continue;
-    await placeOrder(cfg, state, symbol, side, fields,
+    const accepted = await placeOrder(cfg, state, symbol, side, fields,
       `target ${(target * 100).toFixed(2)}% held ${(heldFrac * 100).toFixed(2)}%`);
-    state.lastTradeAt[symbol] = Date.now();
-    if (!reducing) state.entryPrice[symbol] = price;
+    if (accepted.order?.status !== 'refused') {
+      state.lastTradeAt[symbol] = Date.now();
+      if (!reducing) state.entryPrice[symbol] = price;
+    }
   }
 }
 
