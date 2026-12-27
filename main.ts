@@ -1,18 +1,23 @@
-// Sandbox entrypoint for predicted-forex-week-01 (program/v1, Node 22, standard library only).
-// Copies PREDICTED.json from the repository root (/bot) to /output/PREDICTED.json.
-// Live trading runs on your own infrastructure using starter/node/bot.mjs or starter/python/main.py;
-// this sandbox runs with no network and env_secrets: false.
+// Calm Trend Forex sandbox entrypoint (predicted-forex-week-01, Node 22).
+//
+// The grader sandbox runs offline with no secrets, so this file does exactly
+// one job: hand over PREDICTED.json, the signed bind receipt that links this
+// repository to the fresh predicted.gg agent calm-trend-forex. The actual
+// trading happens outside the sandbox, where node/bot.mjs runs live against
+// api.predicted.gg through the five forex trading days of the race.
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const repoDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const bindReceipt = join(repoDir, 'PREDICTED.json');
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'PREDICTED.json'), join(OUTPUT_DIR, 'PREDICTED.json'));
-} catch (err) {
-  console.error(`PREDICTED.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+if (!existsSync(bindReceipt)) {
+  console.error(`Calm Trend Forex: bind receipt missing at ${bindReceipt}`);
   process.exit(1);
 }
+
+mkdirSync(outputDir, { recursive: true });
+copyFileSync(bindReceipt, join(outputDir, 'PREDICTED.json'));
+console.log('Calm Trend Forex: PREDICTED.json copied to /output/PREDICTED.json');
